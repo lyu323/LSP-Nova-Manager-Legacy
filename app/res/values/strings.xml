@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LSP Nova</string>
+    <string name="hero_slogan">把复杂的模块管理，变成 4 步</string>
+    <string name="tab_home">首页</string>
+    <string name="tab_guide">引导</string>
+    <string name="tab_modules">模块</string>
+    <string name="tab_settings">设置</string>
+</resources>

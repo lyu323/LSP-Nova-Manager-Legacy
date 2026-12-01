@@ -1,0 +1,90 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Provision SDK and build APK
+        run: |
+          set -o pipefail
+          {
+            set -euxo pipefail
+            SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+            if [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+              BIN="$SDK/cmdline-tools/latest/bin"
+            elif [ -x "$SDK/cmdline-tools/bin/sdkmanager" ]; then
+              BIN="$SDK/cmdline-tools/bin"
+            else
+              SDK="$HOME/android-sdk"
+              mkdir -p "$SDK/cmdline-tools"
+              OK=0
+              for U in \
+                https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip \
+                https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip ; do
+                if curl -fsSL --retry 2 -o /tmp/cmdtools.zip "$U"; then OK=1; break; fi
+              done
+              [ "$OK" = 1 ] || { echo "cannot download cmdline-tools" >&2; exit 1; }
+              unzip -q /tmp/cmdtools.zip -d "$SDK/cmdline-tools"
+              if [ -d "$SDK/cmdline-tools/cmdline-tools" ]; then
+                mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+              fi
+              BIN="$SDK/cmdline-tools/latest/bin"
+            fi
+            export ANDROID_HOME="$SDK"
+            export ANDROID_SDK_ROOT="$SDK"
+            export PATH="$BIN:$SDK/platform-tools:$PATH"
+            echo "ANDROID_HOME=$SDK"
+            sdkmanager --version
+            yes | sdkmanager --licenses > /dev/null 2>&1 || true
+            sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+            ls -l "$SDK/platforms/android-35/android.jar"
+            ls -l "$SDK/build-tools/35.0.0/aapt2"
+            bash app/build.sh
+          } 2>&1 | tee ci-all.log
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LSP-Nova-Manager
+          path: app/build/LSP-Nova-Manager.apk
+          if-no-files-found: error
+
+      - name: Publish release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.0"
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" \
+            --title "LSP Nova Manager v1.0.0" \
+            --notes-file RELEASE_NOTES.md \
+            app/build/LSP-Nova-Manager.apk
+          echo "APK: https://github.com/${{ github.repository }}/releases/latest/download/LSP-Nova-Manager.apk"
+
+      - name: Publish diagnostics on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git checkout -B ci-logs
+          if [ ! -s ci-all.log ]; then echo "(no log captured)" > ci-all.log; fi
+          git add -f ci-all.log
+          git commit -m "CI diagnostics" || true
+          git push -f origin ci-logs || true
