@@ -1,0 +1,6 @@
+.gh_token
+app/build/
+*.keystore
+*.jks
+.idea/
+.DS_Store
